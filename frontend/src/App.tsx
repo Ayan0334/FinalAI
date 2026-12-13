@@ -2,7 +2,7 @@
 // Clean, uncluttered default simulation view with "Choose What to See" layer controls.
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { SlidersHorizontal, Eye, Map as MapIcon, LayoutDashboard } from "lucide-react";
+import { SlidersHorizontal, Eye, Map as MapIcon, LayoutDashboard, Plus, Gauge } from "lucide-react";
 import RoadMap, { type SelectedEdgePair, type ViewLayers } from "./components/RoadMap";
 import ControlPanel from "./components/ControlPanel";
 import StatusPanel from "./components/StatusPanel";
@@ -43,11 +43,14 @@ const DEFAULT_STATE: SimulationState = {
   graph: null,
 };
 
+const JUNCTION_CYCLE = ["J1", "J2", "J3", "J4", "J5"];
+
 const App: React.FC = () => {
   const [simState, setSimState] = useState<SimulationState>(DEFAULT_STATE);
   const [connected, setConnected] = useState(false);
   const [placementMode, setPlacementMode] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [densityIndex, setDensityIndex] = useState(0);
 
   // Visual inspection & progressive disclosure states
   const [activeTab, setActiveTab] = useState<"simulation" | "dashboard">("simulation");
@@ -160,6 +163,7 @@ const App: React.FC = () => {
 
   const handleReset = useCallback(async () => {
     setPlacementMode(false);
+    setDensityIndex(0);
     try {
       await simulationService.resetSimulation();
       toast("🔄 Simulation reset.");
@@ -203,12 +207,28 @@ const App: React.FC = () => {
     async (speed: number) => {
       try {
         await simulationService.setSpeed(speed);
+        toast(`🐢 Simulation speed set to ${speed}x`, 2000);
       } catch {
         toast("⚠ Could not change playback speed");
       }
     },
     [toast]
   );
+
+  const handleIncreaseTraffic = useCallback(async () => {
+    try {
+      const target = selectedNodeId || JUNCTION_CYCLE[densityIndex % JUNCTION_CYCLE.length];
+      setDensityIndex(prev => prev + 1);
+      const res = await simulationService.simulateBottleneck(target);
+      if (res.success) {
+        toast(`🚗 Added +${res.spawned} vehicles near ${target}`, 3500);
+      } else {
+        toast(`⚠ ${res.message}`);
+      }
+    } catch {
+      toast("⚠ Could not increase traffic density");
+    }
+  }, [selectedNodeId, densityIndex, toast]);
 
   const handleSimulateBottleneck = useCallback(async () => {
     try {
@@ -255,6 +275,7 @@ const App: React.FC = () => {
   };
 
   const controlMode = simState.control_mode ?? "adaptive";
+  const currentSpeed = simState.speed_multiplier ?? 1.0;
   const inadequateCount = simState.analytics?.inadequate_nodes_count ?? 0;
   const avgWait = simState.analytics?.avg_wait_time ?? 0;
   const throughput = simState.analytics?.throughput ?? 0;
@@ -266,6 +287,7 @@ const App: React.FC = () => {
 
   const showKpiStrip = layers.kpisBar || controlMode === "fixed" || inadequateCount > 0;
   const showEmergencyBar = simState.ambulance_placed || !!simState.emergency?.active;
+  const hasSelection = Boolean(selectedNodeId || selectedEdge);
 
   return (
     <div style={{
@@ -286,7 +308,8 @@ const App: React.FC = () => {
         borderBottom: "1px solid #1A2A3A",
         background: "#0A1018",
         flexShrink: 0,
-        gap: 12,
+        gap: 10,
+        flexWrap: "wrap",
         position: "relative",
         zIndex: 60,
       }}>
@@ -391,6 +414,64 @@ const App: React.FC = () => {
           </button>
         </div>
 
+        {/* Quick Traffic Density Button */}
+        <button
+          onClick={handleIncreaseTraffic}
+          title="Spawn more vehicles across road segments"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+            padding: "5px 10px",
+            borderRadius: 6,
+            background: "#132A1E",
+            border: "1px solid #1F5138",
+            color: "#6EE7B7",
+            fontSize: 10,
+            fontWeight: 700,
+            cursor: "pointer",
+            fontFamily: "inherit",
+          }}
+        >
+          <Plus size={12} />
+          Traffic Density
+        </button>
+
+        {/* Quick Speed Presets (0.5x Slow Motion vs 1x Normal) */}
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          background: "#070C13",
+          border: "1px solid #1E2E42",
+          borderRadius: 7,
+          padding: 2,
+          gap: 2,
+        }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 3, padding: "0 6px", fontSize: 9, color: "#64748B" }}>
+            <Gauge size={11} />
+            SPD
+          </span>
+          {[0.5, 1.0].map(spd => (
+            <button
+              key={spd}
+              onClick={() => handleSpeedChange(spd)}
+              style={{
+                padding: "3px 7px",
+                borderRadius: 5,
+                border: "none",
+                fontSize: 9.5,
+                fontWeight: 700,
+                cursor: "pointer",
+                fontFamily: "inherit",
+                background: Math.abs(currentSpeed - spd) < 0.05 ? "#1E3A5F" : "transparent",
+                color: Math.abs(currentSpeed - spd) < 0.05 ? "#7DD3FC" : "#64748B",
+              }}
+            >
+              {spd}x
+            </button>
+          ))}
+        </div>
+
         {/* Choose What to See Popover Trigger */}
         <div style={{ position: "relative" }}>
           <button
@@ -474,7 +555,7 @@ const App: React.FC = () => {
                 INSPECT SPECIFIC INTERSECTION
               </div>
               <div style={{ display: "flex", gap: 4 }}>
-                {["J1", "J2", "J3", "J4", "J5"].map(nid => (
+                {JUNCTION_CYCLE.map(nid => (
                   <button
                     key={nid}
                     onClick={() => {
@@ -502,14 +583,14 @@ const App: React.FC = () => {
           )}
         </div>
 
-        {/* Compact Telemetry Summary (unobtrusive) */}
+        {/* Compact Telemetry Summary */}
         <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 10, color: "#94A3B8" }}>
           <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <Eye size={12} color="#00FFAA" />
-            In Camera FOV: <b style={{ color: "#00FFAA" }}>{totalSensedLive}</b>
+            In FOV: <b style={{ color: "#00FFAA" }}>{totalSensedLive}</b>
           </span>
           <span>
-            Avg Wait: <b style={{ color: avgWait > 8 ? "#FBBF24" : "#38BDF8" }}>{avgWait.toFixed(1)}s</b>
+            Wait: <b style={{ color: avgWait > 8 ? "#FBBF24" : "#38BDF8" }}>{avgWait.toFixed(1)}s</b>
           </span>
         </div>
 
@@ -521,7 +602,7 @@ const App: React.FC = () => {
             boxShadow: connected ? "0 0 6px #00FF88" : "0 0 6px #FF3B3B",
           }} />
           <span style={{ fontSize: 9, color: connected ? "#00CC55" : "#CC3333" }}>
-            {connected ? "CONNECTED" : "DISCONNECTED"}
+            {connected ? "LIVE" : "OFFLINE"}
           </span>
           <span style={{ fontSize: 9, color: "#475569" }}>
             T+{Math.floor(simState.sim_time)}s
@@ -529,7 +610,7 @@ const App: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Optional Live Comparison KPI Strip (shown when enabled or Fixed/Inadequate active) ── */}
+      {/* ── Optional Live Comparison KPI Strip ── */}
       {showKpiStrip && (
         <div style={{
           display: "flex",
@@ -589,6 +670,8 @@ const App: React.FC = () => {
           onReset={handleReset}
           onAutoDemo={handleAutoDemo}
           onCancelPlacement={handleCancelPlacement}
+          onIncreaseTraffic={handleIncreaseTraffic}
+          onSpeedChange={handleSpeedChange}
         />
 
         {/* Center / Right Content based on Active Tab */}
@@ -627,7 +710,7 @@ const App: React.FC = () => {
               {/* Emergency Progress Strip appears smoothly when an ambulance/emergency is active */}
               {showEmergencyBar && <StatusPanel state={simState} />}
 
-              {/* Collapsed by default: Presentation & Bottleneck Tools */}
+              {/* Presentation & Bottleneck Tools */}
               <DemoToolbar
                 state={simState}
                 roadWidthScale={roadWidthScale}
@@ -643,24 +726,26 @@ const App: React.FC = () => {
                 onSpeedChange={handleSpeedChange}
               />
 
-              {/* Collapsed by default: System Insights */}
+              {/* System Insights */}
               <SystemInsights state={simState} />
             </div>
 
-            {/* Right: On-Demand Node / Edge Inspector Drawer */}
-            <InspectorDrawer
-              state={simState}
-              selectedNodeId={selectedNodeId}
-              selectedEdge={selectedEdge}
-              onSelectNode={id => {
-                setSelectedEdge(null);
-                setSelectedNodeId(id);
-              }}
-              onClose={() => {
-                setSelectedNodeId(null);
-                setSelectedEdge(null);
-              }}
-            />
+            {/* Right: On-Demand Node / Edge Inspector Drawer (shown when a junction/road is selected) */}
+            {hasSelection && (
+              <InspectorDrawer
+                state={simState}
+                selectedNodeId={selectedNodeId}
+                selectedEdge={selectedEdge}
+                onSelectNode={id => {
+                  setSelectedEdge(null);
+                  setSelectedNodeId(id);
+                }}
+                onClose={() => {
+                  setSelectedNodeId(null);
+                  setSelectedEdge(null);
+                }}
+              />
+            )}
           </>
         )}
       </div>
