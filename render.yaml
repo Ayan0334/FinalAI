@@ -1,0 +1,36 @@
+services:
+  # 1. FastAPI + WebSocket Simulation Backend
+  - type: web
+    name: finalai-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: CORS_ORIGINS
+        value: "*"
+
+  # 2. React + TypeScript + Vite Frontend (Static Site)
+  - type: web
+    name: finalai-frontend
+    runtime: static
+    plan: free
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: 20.18.0
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: finalai-backend
+          envVarKey: RENDER_EXTERNAL_URL

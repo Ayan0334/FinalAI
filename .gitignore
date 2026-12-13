@@ -1,0 +1,30 @@
+# Python / Backend
+backend/venv/
+venv/
+.venv/
+**/__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+backend/finalai.db
+*.db-journal
+
+# Node / Frontend
+frontend/node_modules/
+node_modules/
+frontend/dist/
+dist/
+*.tsbuildinfo
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
